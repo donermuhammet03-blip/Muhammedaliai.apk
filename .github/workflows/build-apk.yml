@@ -11,6 +11,7 @@ jobs:
     env:
       ANDROID_SDK_ROOT: /home/runner/.buildozer/android/platform/android-sdk
       ANDROID_HOME: /home/runner/.buildozer/android/platform/android-sdk
+      ACLOCAL_PATH: /usr/share/aclocal:/usr/local/share/aclocal
       PATH: /home/runner/.local/bin:/home/runner/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin:/home/runner/.buildozer/android/platform/android-sdk/tools/bin:/home/runner/.buildozer/android/platform/android-sdk/platform-tools:/home/runner/.buildozer/android/platform/android-sdk/build-tools/33.0.2:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
     steps:
@@ -20,7 +21,8 @@ jobs:
       - name: Sistem paketlerini kur
         run: |
           sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf automake libtool libtool-bin pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev
+          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip m4 autoconf automake libtool libtool-bin pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev
+          ls -la /usr/share/aclocal | head -n 20
 
       - name: Buildozer ve Cython kur
         run: |
@@ -66,22 +68,22 @@ jobs:
           python3 - << 'EOF'
           from pathlib import Path
           spec_path = Path("buildozer.spec")
-          text = spec_path.read_text(encoding="utf-8")
-          lines = text.splitlines()
+          lines = spec_path.read_text(encoding="utf-8").splitlines()
           new_lines = []
-          has_p4a = False
           for line in lines:
               s = line.strip()
-              if s.startswith("android.sdk_path"):
-                  new_lines.append("#android.sdk_path =")
-              elif s.startswith("p4a.branch") or s.startswith("#p4a.branch"):
-                  new_lines.append("p4a.branch = master")
-                  has_p4a = True
-              else:
-                  new_lines.append(line)
-          if not has_p4a:
-              new_lines.append("p4a.branch = master")
-          spec_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+              if s.startswith("android.sdk_path") or s.startswith("p4a.branch"):
+                  continue
+              new_lines.append(line)
+          out = []
+          inserted_p4a = False
+          for line in new_lines:
+              out.append(line)
+              if line.strip() == "[app]" and not inserted_p4a:
+                  out.append("p4a.branch = master")
+                  inserted_p4a = True
+          spec_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+          print("p4a.branch ayarlandi")
           EOF
 
       - name: APK derle
