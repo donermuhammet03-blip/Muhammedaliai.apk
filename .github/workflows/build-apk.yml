@@ -9,10 +9,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      ANDROID_SDK_ROOT: /home/runner/.buildozer/android/platform/android-sdk
-      ANDROID_HOME: /home/runner/.buildozer/android/platform/android-sdk
+      ANDROID_SDK_ROOT: /home/runner/android-sdk
+      ANDROID_HOME: /home/runner/android-sdk
       ACLOCAL_PATH: /usr/share/aclocal:/usr/local/share/aclocal
-      PATH: /home/runner/.local/bin:/home/runner/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin:/home/runner/.buildozer/android/platform/android-sdk/tools/bin:/home/runner/.buildozer/android/platform/android-sdk/platform-tools:/home/runner/.buildozer/android/platform/android-sdk/build-tools/33.0.2:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      ACLOCAL: aclocal -I /usr/share/aclocal
+      PATH: /home/runner/.local/bin:/home/runner/android-sdk/cmdline-tools/latest/bin:/home/runner/android-sdk/tools/bin:/home/runner/android-sdk/platform-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
     steps:
       - name: Repo kodunu cek
@@ -22,7 +23,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip m4 autoconf automake libtool libtool-bin pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev
-          ls -la /usr/share/aclocal | head -n 20
 
       - name: Buildozer ve Cython kur
         run: |
@@ -31,7 +31,7 @@ jobs:
       - name: Android SDK ve build-tools kur
         run: |
           set -e
-          SDK_DIR="/home/runner/.buildozer/android/platform/android-sdk"
+          SDK_DIR="/home/runner/android-sdk"
           mkdir -p "$SDK_DIR/cmdline-tools"
           cd "$SDK_DIR/cmdline-tools"
           curl -fSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
@@ -46,9 +46,8 @@ jobs:
           fi
           rm -f cmdline-tools.zip
 
-          mkdir -p "$SDK_DIR/tools"
-          ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools/latest"
           mkdir -p "$SDK_DIR/tools/bin"
+          ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools/latest"
           ln -sfn "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
           ln -sfn "$SDK_DIR/cmdline-tools/latest/bin/avdmanager" "$SDK_DIR/tools/bin/avdmanager"
 
@@ -56,39 +55,48 @@ jobs:
           yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null
           "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
-          mkdir -p /home/runner/android-sdk
-          ln -sfn "$SDK_DIR/cmdline-tools" /home/runner/android-sdk/cmdline-tools
-          ln -sfn "$SDK_DIR/tools" /home/runner/android-sdk/tools
-          ln -sfn "$SDK_DIR/platform-tools" /home/runner/android-sdk/platform-tools
-          ln -sfn "$SDK_DIR/build-tools" /home/runner/android-sdk/build-tools
-          ln -sfn "$SDK_DIR/platforms" /home/runner/android-sdk/platforms
-
-      - name: buildozer.spec SDK ve p4a ayarlarini yap
+      - name: buildozer.spec ve onbellek ayarlari
         run: |
+          rm -rf .buildozer
           python3 - << 'EOF'
           from pathlib import Path
           spec_path = Path("buildozer.spec")
           lines = spec_path.read_text(encoding="utf-8").splitlines()
-          new_lines = []
+          cleaned = []
           for line in lines:
               s = line.strip()
-              if s.startswith("android.sdk_path") or s.startswith("p4a.branch"):
+              if s.startswith("android.sdk_path") or s.startswith("#android.sdk_path") or s.startswith("p4a.branch") or s.startswith("#p4a.branch"):
                   continue
-              new_lines.append(line)
+              cleaned.append(line)
+
           out = []
-          inserted_p4a = False
-          for line in new_lines:
+          inserted = False
+          for line in cleaned:
               out.append(line)
-              if line.strip() == "[app]" and not inserted_p4a:
+              if line.strip() == "[app]" and not inserted:
+                  out.append("android.sdk_path = /home/runner/android-sdk")
                   out.append("p4a.branch = master")
-                  inserted_p4a = True
+                  inserted = True
+
+          if not inserted:
+              out.extend(["android.sdk_path = /home/runner/android-sdk", "p4a.branch = master"])
+
           spec_path.write_text("\n".join(out) + "\n", encoding="utf-8")
-          print("p4a.branch ayarlandi")
           EOF
 
       - name: APK derle
+        env:
+          ANDROID_SDK_ROOT: /home/runner/android-sdk
+          ANDROID_HOME: /home/runner/android-sdk
+          ACLOCAL_PATH: /usr/share/aclocal:/usr/local/share/aclocal
+          ACLOCAL: aclocal -I /usr/share/aclocal
         run: |
-          buildozer android debug
+          set -e
+          buildozer android debug || {
+            echo "=== SON HATALAR ==="
+            find .buildozer -name "*.log" -o -name "config.log" 2>/dev/null | xargs tail -n 40 2>/dev/null || true
+            exit 1
+          }
 
       - name: APK dosyasini paketle ve yukle
         uses: actions/upload-artifact@v4
