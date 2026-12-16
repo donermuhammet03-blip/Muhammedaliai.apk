@@ -94,7 +94,7 @@ jobs:
           set -e
           buildozer android debug || {
             echo "=== SON HATALAR ==="
-            find .buildozer -name "*.log" -o -name "config.log" 2>/dev/null | xargs tail -n 40 2>/dev/null || true
+            find .buildozer -name "config.log" 2>/dev/null | xargs tail -n 25 2>/dev/null || true
             exit 1
           }
 
