@@ -21,15 +21,17 @@ jobs:
         run: |
           pip3 install --user --upgrade buildozer cython==0.29.36 virtualenv
 
-      - name: Android SDK build-tools ve platform kur
+      - name: Android SDK ve build-tools kur
         run: |
-          export PATH="$PATH:$HOME/.local/bin"
-          mkdir -p $HOME/.buildozer/android/platform/android-sdk
-          yes | buildozer android debug --sdk || true
-          SDKMANAGER=$(find $HOME/.buildozer/android/platform/android-sdk -name "sdkmanager" 2>/dev/null | head -n 1)
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --sdk_root=$HOME/.buildozer/android/platform/android-sdk "platform-tools" "platforms;android-33" "build-tools;33.0.2"
-          fi
+          export ANDROID_HOME="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          cd "$ANDROID_HOME/cmdline-tools"
+          curl -sSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
+          unzip -q cmdline-tools.zip
+          mv cmdline-tools latest
+          rm cmdline-tools.zip
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
       - name: APK derle
         run: |
