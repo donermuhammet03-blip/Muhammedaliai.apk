@@ -9,9 +9,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      ANDROID_SDK_ROOT: /home/runner/android-sdk
-      ANDROID_HOME: /home/runner/android-sdk
-      PATH: /home/runner/.local/bin:/home/runner/android-sdk/cmdline-tools/latest/bin:/home/runner/android-sdk/platform-tools:/home/runner/android-sdk/build-tools/33.0.2:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      ANDROID_SDK_ROOT: /home/runner/.buildozer/android/platform/android-sdk
+      ANDROID_HOME: /home/runner/.buildozer/android/platform/android-sdk
+      PATH: /home/runner/.local/bin:/home/runner/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin:/home/runner/.buildozer/android/platform/android-sdk/tools/bin:/home/runner/.buildozer/android/platform/android-sdk/platform-tools:/home/runner/.buildozer/android/platform/android-sdk/build-tools/33.0.2:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
     steps:
       - name: Repo kodunu cek
@@ -29,8 +29,9 @@ jobs:
       - name: Android SDK ve build-tools kur
         run: |
           set -e
-          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
-          cd "$ANDROID_SDK_ROOT/cmdline-tools"
+          SDK_DIR="/home/runner/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK_DIR/cmdline-tools"
+          cd "$SDK_DIR/cmdline-tools"
           curl -fSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
           unzip -q cmdline-tools.zip
           rm -rf latest
@@ -42,13 +43,25 @@ jobs:
             mv tmp_latest latest
           fi
           rm -f cmdline-tools.zip
-          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          ls -la "$SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null
-          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
-          ls -la "$ANDROID_SDK_ROOT/build-tools/33.0.2"
 
-      - name: buildozer.spec SDK yolunu ayarla
+          mkdir -p "$SDK_DIR/tools"
+          ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools/latest"
+          mkdir -p "$SDK_DIR/tools/bin"
+          ln -sfn "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
+          ln -sfn "$SDK_DIR/cmdline-tools/latest/bin/avdmanager" "$SDK_DIR/tools/bin/avdmanager"
+
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
+
+          mkdir -p /home/runner/android-sdk
+          ln -sfn "$SDK_DIR/cmdline-tools" /home/runner/android-sdk/cmdline-tools
+          ln -sfn "$SDK_DIR/tools" /home/runner/android-sdk/tools
+          ln -sfn "$SDK_DIR/platform-tools" /home/runner/android-sdk/platform-tools
+          ln -sfn "$SDK_DIR/build-tools" /home/runner/android-sdk/build-tools
+          ln -sfn "$SDK_DIR/platforms" /home/runner/android-sdk/platforms
+
+      - name: buildozer.spec SDK yolunu temizle
         run: |
           python3 - << 'EOF'
           from pathlib import Path
@@ -56,15 +69,11 @@ jobs:
           text = spec_path.read_text(encoding="utf-8")
           lines = text.splitlines()
           new_lines = []
-          found = False
           for line in lines:
-              if line.strip().startswith("android.sdk_path") or line.strip().startswith("#android.sdk_path"):
-                  new_lines.append("android.sdk_path = /home/runner/android-sdk")
-                  found = True
+              if line.strip().startswith("android.sdk_path"):
+                  new_lines.append("#android.sdk_path =")
               else:
                   new_lines.append(line)
-          if not found:
-              new_lines.append("android.sdk_path = /home/runner/android-sdk")
           spec_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
           EOF
 
