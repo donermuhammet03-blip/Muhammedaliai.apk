@@ -23,7 +23,7 @@ jobs:
         run: |
           set -e
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             git zip unzip curl file ca-certificates \
             openjdk-17-jdk python3-pip python3-setuptools python3-wheel \
             m4 autoconf automake autopoint libtool libtool-bin libltdl-dev \
@@ -33,38 +33,52 @@ jobs:
       - name: Buildozer ve Cython kur
         run: |
           set -e
-          pip3 install --user --upgrade --break-system-packages \
-            buildozer==1.6.0 cython==0.29.36 virtualenv setuptools
+          python3 -m pip install --user --upgrade --break-system-packages \
+            pip setuptools wheel virtualenv cython==0.29.36 buildozer
 
-      - name: Android SDK kur
+      - name: Android SDK ve Buildozer onbellegi
+        id: cache-sdk-buildozer
+        uses: actions/cache@v4
+        with:
+          path: |
+            /home/runner/android-sdk
+            /home/runner/.buildozer
+            .buildozer
+          key: android-p4a-v1-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
+          restore-keys: |
+            android-p4a-v1-${{ runner.os }}-
+
+      - name: Android SDK kur (eksikse)
         run: |
           set -e
           SDK_DIR="/home/runner/android-sdk"
-          mkdir -p "$SDK_DIR/cmdline-tools"
-          curl -fSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
-          unzip -q /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
-          rm -rf "$SDK_DIR/cmdline-tools/latest"
-          if [ -d "$SDK_DIR/cmdline-tools/cmdline-tools" ]; then
-            mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
-          elif [ -d "$SDK_DIR/cmdline-tools/bin" ]; then
-            mkdir -p "$SDK_DIR/cmdline-tools/latest"
-            mv "$SDK_DIR/cmdline-tools/bin" "$SDK_DIR/cmdline-tools/lib" "$SDK_DIR/cmdline-tools/NOTICE.txt" "$SDK_DIR/cmdline-tools/source.properties" "$SDK_DIR/cmdline-tools/latest/" 2>/dev/null || true
+          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            curl -fSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
+            unzip -q /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
+            rm -rf "$SDK_DIR/cmdline-tools/latest"
+            if [ -d "$SDK_DIR/cmdline-tools/cmdline-tools" ]; then
+              mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+            elif [ -d "$SDK_DIR/cmdline-tools/bin" ]; then
+              mkdir -p "$SDK_DIR/cmdline-tools/latest"
+              mv "$SDK_DIR/cmdline-tools/bin" "$SDK_DIR/cmdline-tools/lib" "$SDK_DIR/cmdline-tools/NOTICE.txt" "$SDK_DIR/cmdline-tools/source.properties" "$SDK_DIR/cmdline-tools/latest/" 2>/dev/null || true
+            fi
+            rm -f /tmp/cmdline-tools.zip
           fi
-          rm -f /tmp/cmdline-tools.zip
 
           mkdir -p "$SDK_DIR/tools/bin"
           ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools/latest"
           ln -sfn "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"
           ln -sfn "$SDK_DIR/cmdline-tools/latest/bin/avdmanager" "$SDK_DIR/tools/bin/avdmanager"
 
-          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
-      - name: buildozer.spec ayarla
+      - name: buildozer.spec dosyasini duzenle
         run: |
           set -e
-          rm -rf .buildozer
           python3 - << 'EOF'
           from pathlib import Path
 
@@ -73,9 +87,17 @@ jobs:
               raise FileNotFoundError("buildozer.spec bulunamadi!")
 
           lines = spec_path.read_text(encoding="utf-8").splitlines()
-          filtered = [
-              line for line in lines
-              if not line.strip().lstrip("#").strip().startswith(("android.sdk_path", "p4a.branch"))
+          filtered = []
+          for line in lines:
+              stripped = line.strip()
+              normalized = stripped.lstrip("#").strip()
+              if normalized.startswith(("android.sdk_path", "p4a.branch")):
+                  continue
+              filtered.append(line)
+
+          settings_to_add = [
+              "android.sdk_path = /home/runner/android-sdk",
+              "p4a.branch = master",
           ]
 
           out = []
@@ -83,12 +105,11 @@ jobs:
           for line in filtered:
               out.append(line)
               if line.strip() == "[app]" and not inserted:
-                  out.append("android.sdk_path = /home/runner/android-sdk")
-                  out.append("p4a.branch = master")
+                  out.extend(settings_to_add)
                   inserted = True
 
           if not inserted:
-              out.extend(["android.sdk_path = /home/runner/android-sdk", "p4a.branch = master"])
+              out.extend(["", "[app]", *settings_to_add])
 
           spec_path.write_text("\n".join(out) + "\n", encoding="utf-8")
           EOF
@@ -99,14 +120,26 @@ jobs:
           ANDROID_HOME: /home/runner/android-sdk
           ACLOCAL_PATH: /usr/share/aclocal:/usr/local/share/aclocal
           ACLOCAL: aclocal -I /usr/share/aclocal
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false"
         run: |
           set -o pipefail
-          buildozer android debug 2>&1 | tee /tmp/buildozer_full.log
-          EXIT_CODE=$?
-          if [ $EXIT_CODE -ne 0 ]; then
-            echo "=== GERCEK HATA SATIRLARI ==="
-            tail -n 60 /tmp/buildozer_full.log || true
-            exit $EXIT_CODE
+          LOG_FILE="/tmp/buildozer_clean.log"
+          rm -f "$LOG_FILE"
+
+          set +e
+          buildozer android debug 2>&1 | tee "$LOG_FILE" | grep -vE "^\[DEBUG\]"
+          BUILD_STATUS=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo ""
+            echo "================ SON 45 SATIR ================"
+            tail -n 45 "$LOG_FILE" || true
+            echo "================ KRITIK HATALAR ================"
+            grep -nE "(Command failed|ERROR:|error:|Exception|Traceback|No such file or directory|undefined reference)" "$LOG_FILE" \
+              | grep -vE "(change\.log|\.h:|warning:|\[DEBUG\])" \
+              | tail -n 25 || true
+            exit "$BUILD_STATUS"
           fi
 
       - name: APK dosyasini paketle ve yukle
@@ -114,3 +147,4 @@ jobs:
         with:
           name: muhammed-ali-ai-apk
           path: bin/*.apk
+          if-no-files-found: error
