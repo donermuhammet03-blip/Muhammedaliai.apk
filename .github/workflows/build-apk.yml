@@ -28,17 +28,24 @@ jobs:
 
       - name: Android SDK ve build-tools kur
         run: |
+          set -e
           mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
           cd "$ANDROID_SDK_ROOT/cmdline-tools"
-          curl -sSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
+          curl -fSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
           unzip -q cmdline-tools.zip
-          rm -rf latest cmdline-tools
-          mkdir -p latest
-          mv cmdline-tools/* latest/ 2>/dev/null || true
-          rmdir cmdline-tools 2>/dev/null || true
+          rm -rf latest
+          if [ -d "cmdline-tools/bin" ]; then
+            mv cmdline-tools latest
+          elif [ -d "bin" ]; then
+            mkdir -p tmp_latest
+            mv bin lib NOTICE.txt source.properties tmp_latest/ 2>/dev/null || true
+            mv tmp_latest latest
+          fi
           rm -f cmdline-tools.zip
-          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" --licenses
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
+          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          ls -la "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null
+          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
           ls -la "$ANDROID_SDK_ROOT/build-tools/33.0.2"
 
       - name: buildozer.spec SDK yolunu ayarla
