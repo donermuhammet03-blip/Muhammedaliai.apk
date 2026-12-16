@@ -21,30 +21,36 @@ jobs:
 
       - name: Sistem paketlerini kur
         run: |
+          set -e
           sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip m4 autoconf automake libtool libtool-bin pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev
+          sudo apt-get install -y \
+            git zip unzip curl file ca-certificates \
+            openjdk-17-jdk python3-pip python3-setuptools python3-wheel \
+            m4 autoconf automake autopoint libtool libtool-bin libltdl-dev \
+            pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev \
+            cmake ninja-build libffi-dev libssl-dev
 
       - name: Buildozer ve Cython kur
         run: |
-          pip3 install --user --upgrade --break-system-packages buildozer cython==0.29.36 virtualenv
+          set -e
+          pip3 install --user --upgrade --break-system-packages \
+            buildozer==1.6.0 cython==0.29.36 virtualenv setuptools
 
-      - name: Android SDK ve build-tools kur
+      - name: Android SDK kur
         run: |
           set -e
           SDK_DIR="/home/runner/android-sdk"
           mkdir -p "$SDK_DIR/cmdline-tools"
-          cd "$SDK_DIR/cmdline-tools"
-          curl -fSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o cmdline-tools.zip
-          unzip -q cmdline-tools.zip
-          rm -rf latest
-          if [ -d "cmdline-tools/bin" ]; then
-            mv cmdline-tools latest
-          elif [ -d "bin" ]; then
-            mkdir -p tmp_latest
-            mv bin lib NOTICE.txt source.properties tmp_latest/ 2>/dev/null || true
-            mv tmp_latest latest
+          curl -fSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
+          rm -rf "$SDK_DIR/cmdline-tools/latest"
+          if [ -d "$SDK_DIR/cmdline-tools/cmdline-tools" ]; then
+            mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+          elif [ -d "$SDK_DIR/cmdline-tools/bin" ]; then
+            mkdir -p "$SDK_DIR/cmdline-tools/latest"
+            mv "$SDK_DIR/cmdline-tools/bin" "$SDK_DIR/cmdline-tools/lib" "$SDK_DIR/cmdline-tools/NOTICE.txt" "$SDK_DIR/cmdline-tools/source.properties" "$SDK_DIR/cmdline-tools/latest/" 2>/dev/null || true
           fi
-          rm -f cmdline-tools.zip
+          rm -f /tmp/cmdline-tools.zip
 
           mkdir -p "$SDK_DIR/tools/bin"
           ln -sfn "$SDK_DIR/cmdline-tools/latest" "$SDK_DIR/tools/latest"
@@ -55,23 +61,26 @@ jobs:
           yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null
           "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
 
-      - name: buildozer.spec ve onbellek ayarlari
+      - name: buildozer.spec ayarla
         run: |
+          set -e
           rm -rf .buildozer
           python3 - << 'EOF'
           from pathlib import Path
+
           spec_path = Path("buildozer.spec")
+          if not spec_path.exists():
+              raise FileNotFoundError("buildozer.spec bulunamadi!")
+
           lines = spec_path.read_text(encoding="utf-8").splitlines()
-          cleaned = []
-          for line in lines:
-              s = line.strip()
-              if s.startswith("android.sdk_path") or s.startswith("#android.sdk_path") or s.startswith("p4a.branch") or s.startswith("#p4a.branch"):
-                  continue
-              cleaned.append(line)
+          filtered = [
+              line for line in lines
+              if not line.strip().lstrip("#").strip().startswith(("android.sdk_path", "p4a.branch"))
+          ]
 
           out = []
           inserted = False
-          for line in cleaned:
+          for line in filtered:
               out.append(line)
               if line.strip() == "[app]" and not inserted:
                   out.append("android.sdk_path = /home/runner/android-sdk")
@@ -91,12 +100,14 @@ jobs:
           ACLOCAL_PATH: /usr/share/aclocal:/usr/local/share/aclocal
           ACLOCAL: aclocal -I /usr/share/aclocal
         run: |
-          set -e
-          buildozer android debug || {
-            echo "=== SON HATALAR ==="
-            find .buildozer -name "config.log" 2>/dev/null | xargs tail -n 25 2>/dev/null || true
-            exit 1
-          }
+          set -o pipefail
+          buildozer android debug 2>&1 | tee /tmp/buildozer_full.log
+          EXIT_CODE=$?
+          if [ $EXIT_CODE -ne 0 ]; then
+            echo "=== GERCEK HATA SATIRLARI ==="
+            grep -nE "(Command failed|Error code:|error:|ERROR:|undefined reference|No such file or directory|autoreconf|aclocal|libtool)" /tmp/buildozer_full.log | grep -vE "(\.h:|warning:)" | tail -n 35 || true
+            exit $EXIT_CODE
+          fi
 
       - name: APK dosyasini paketle ve yukle
         uses: actions/upload-artifact@v4
