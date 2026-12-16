@@ -105,7 +105,7 @@ jobs:
           EXIT_CODE=$?
           if [ $EXIT_CODE -ne 0 ]; then
             echo "=== GERCEK HATA SATIRLARI ==="
-            grep -nE "(Command failed|Error code:|error:|ERROR:|undefined reference|No such file or directory|autoreconf|aclocal|libtool)" /tmp/buildozer_full.log | grep -vE "(\.h:|warning:)" | tail -n 35 || true
+            tail -n 60 /tmp/buildozer_full.log || true
             exit $EXIT_CODE
           fi
 
