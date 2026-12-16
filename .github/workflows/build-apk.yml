@@ -20,11 +20,11 @@ jobs:
       - name: Sistem paketlerini kur
         run: |
           sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf libtool pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev
+          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf automake libtool libtool-bin pkg-config zlib1g-dev libncurses5-dev libncursesw5-dev cmake libffi-dev libssl-dev
 
       - name: Buildozer ve Cython kur
         run: |
-          pip3 install --user --upgrade buildozer cython==0.29.36 virtualenv
+          pip3 install --user --upgrade --break-system-packages buildozer cython==0.29.36 virtualenv
 
       - name: Android SDK ve build-tools kur
         run: |
@@ -61,7 +61,7 @@ jobs:
           ln -sfn "$SDK_DIR/build-tools" /home/runner/android-sdk/build-tools
           ln -sfn "$SDK_DIR/platforms" /home/runner/android-sdk/platforms
 
-      - name: buildozer.spec SDK yolunu temizle
+      - name: buildozer.spec SDK ve p4a ayarlarini yap
         run: |
           python3 - << 'EOF'
           from pathlib import Path
@@ -69,11 +69,18 @@ jobs:
           text = spec_path.read_text(encoding="utf-8")
           lines = text.splitlines()
           new_lines = []
+          has_p4a = False
           for line in lines:
-              if line.strip().startswith("android.sdk_path"):
+              s = line.strip()
+              if s.startswith("android.sdk_path"):
                   new_lines.append("#android.sdk_path =")
+              elif s.startswith("p4a.branch") or s.startswith("#p4a.branch"):
+                  new_lines.append("p4a.branch = master")
+                  has_p4a = True
               else:
                   new_lines.append(line)
+          if not has_p4a:
+              new_lines.append("p4a.branch = master")
           spec_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
           EOF
 
